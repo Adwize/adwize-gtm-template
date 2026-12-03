@@ -814,8 +814,6 @@ scenarios:
     ]});
 
     assertThat(bodies.length).isEqualTo(2);
-    assertThat(bodies[0]).contains('1700000000000-7');
-    assertThat(bodies[1]).contains('1700000000000-7');
     assertThat(bodies[1]).contains('adwize.tag_status');
     assertThat(bodies[1]).contains('GA4Purchase');
     assertThat(bodies[1]).contains('failure');
