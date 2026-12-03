@@ -682,6 +682,7 @@ scenarios:
       if (key === 'event_name') return 'purchase';
       return undefined;
     });
+    mock('getRequestHeader', function(name) { return undefined; });
     mock('getContainerVersion', function() {
       return {containerId: 'GTM-TEST1', version: '1', environmentName: 'live'};
     });
