@@ -149,6 +149,7 @@ const addEventCallback = require('addEventCallback');
 const getAllEventData = require('getAllEventData');
 const getClientName = require('getClientName');
 const getEventData = require('getEventData');
+const getRequestHeader = require('getRequestHeader');
 const getContainerVersion = require('getContainerVersion');
 const JSON = require('JSON');
 const Object = require('Object');
@@ -325,7 +326,11 @@ const requestHeaders = {
   'Content-Type': 'application/json',
   'X-API-Key': apiKey
 };
-const referer = httpPageUrl(pageUrl);
+// Allowed-domain check: send the page as Referer. Prefer the event's
+// page_location; events without it (e.g. the Stape Data Client's
+// meta_purchase) fall back to the Referer of the incoming request, which
+// the browser sets to the site (often the origin only).
+const referer = httpPageUrl(pageUrl) || httpPageUrl(getRequestHeader('referer'));
 if (referer) requestHeaders['Referer'] = referer;
 
 const requestOptions = {
@@ -490,6 +495,71 @@ ___SERVER_PERMISSIONS___
       ]
     },
     "isRequired": true
+  },
+  {
+    "instance": {
+      "key": {
+        "publicId": "read_request",
+        "versionId": "1"
+      },
+      "param": [
+        {
+          "key": "headerWhitelist",
+          "value": {
+            "type": 2,
+            "listItem": [
+              {
+                "type": 3,
+                "mapKey": [
+                  {
+                    "type": 1,
+                    "string": "headerName"
+                  }
+                ],
+                "mapValue": [
+                  {
+                    "type": 1,
+                    "string": "referer"
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "headersAllowed",
+          "value": {
+            "type": 8,
+            "boolean": true
+          }
+        },
+        {
+          "key": "requestAccess",
+          "value": {
+            "type": 1,
+            "string": "specific"
+          }
+        },
+        {
+          "key": "headerAccess",
+          "value": {
+            "type": 1,
+            "string": "specific"
+          }
+        },
+        {
+          "key": "queryParameterAccess",
+          "value": {
+            "type": 1,
+            "string": "any"
+          }
+        }
+      ]
+    },
+    "clientAnnotations": {
+      "isEditedByUser": true
+    },
+    "isRequired": true
   }
 ]
 
@@ -627,6 +697,52 @@ scenarios:
     assertThat(capturedBody).contains('"source":"sgtm"');
     assertThat(capturedBody).doesNotContain('"timestamp"');
     assertThat(capturedOptions.headers['Referer']).isUndefined();
+- name: "Referer falls back to the request referer when page_location is missing"
+  code: |-
+    var capturedOptions = null;
+    mock('getEventData', function(key) {
+      if (key === 'event_name') return 'meta_purchase';
+      return undefined;
+    });
+    mock('getRequestHeader', function(name) {
+      if (name === 'referer') return 'https://www.example.com/';
+      return undefined;
+    });
+    mock('getContainerVersion', function() {
+      return {containerId: 'GTM-TEST1', version: '1', environmentName: 'live'};
+    });
+    mock('sendHttpRequest', function(url, callback, options, body) {
+      capturedOptions = options;
+      callback(200, {}, '');
+    });
+
+    runCode({apiKey: 'ts_live_test123', triggerMode: 'all', debugMode: false, captureFullEvent: false, captureEcommerceItems: true});
+
+    assertThat(capturedOptions.headers['Referer']).isEqualTo('https://www.example.com/');
+    assertApi('gtmOnSuccess').wasCalled();
+- name: "page_location takes precedence over the request referer"
+  code: |-
+    var capturedOptions = null;
+    mock('getEventData', function(key) {
+      if (key === 'event_name') return 'purchase';
+      if (key === 'page_location') return 'https://www.example.com/checkout/confirmation/1';
+      return undefined;
+    });
+    mock('getRequestHeader', function(name) {
+      if (name === 'referer') return 'https://sgtm.example.com/_/service_worker/sw.js';
+      return undefined;
+    });
+    mock('getContainerVersion', function() {
+      return {containerId: 'GTM-TEST1', version: '1', environmentName: 'live'};
+    });
+    mock('sendHttpRequest', function(url, callback, options, body) {
+      capturedOptions = options;
+      callback(200, {}, '');
+    });
+
+    runCode({apiKey: 'ts_live_test123', triggerMode: 'all', debugMode: false, captureFullEvent: false, captureEcommerceItems: true});
+
+    assertThat(capturedOptions.headers['Referer']).isEqualTo('https://www.example.com/checkout/confirmation/1');
 - name: "Non-2xx response triggers gtmOnFailure"
   code: |-
     mock('getEventData', function(key) {
@@ -927,7 +1043,9 @@ Differences vs. the web (client-side) template:
 - POSTs JSON to https://app.getadwize.com/api/v1/events with the X-API-Key header and source "sgtm".
   timestamp is omitted; the API records when the request arrives. The web
   template uses sendPixel (GET) instead. An http(s) page_location is also
-  sent as Referer for the allowed-domain check.
+  sent as Referer for the allowed-domain check; events without one (e.g.
+  Stape Data Client events) send the incoming request's Referer instead
+  (needs the read_request permission for the referer header).
 - Runs in a SERVER container context
 - No access to the browser dataLayer or the current page URL DOM; the
   page URL is read from the incoming event's page_location property

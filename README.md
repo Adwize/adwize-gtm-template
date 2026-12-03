@@ -138,7 +138,7 @@ Set this tag to fire **once per event**, and make its trigger cover every event 
 
 ## Tests
 
-The web template has 21 unit tests. The server template has 18. After importing, open the template editor > **Tests** tab > click **Run Tests**.
+The web template has 21 unit tests. The server template has 20. After importing, open the template editor > **Tests** tab > click **Run Tests**.
 
 ## Support
 
