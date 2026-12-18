@@ -95,7 +95,7 @@ Both payload types carry `metadata.consent` with `ad_storage`, `analytics_storag
 
 ## Payload size (GET URL limits)
 
-Events are sent as a `GET` pixel with the JSON payload in the query string. Large payloads — especially with **Capture full dataLayer** enabled, or large e-commerce `items` arrays — can exceed typical browser/proxy URL length limits (~2k–8k characters). When the collect URL exceeds ~1800 characters, the tag skips that `sendPixel` and always logs to the console (`[Adwize] Payload too large…`), even when debug logging is off. Prefer e-commerce-only or a custom event list when possible, and leave full dataLayer capture off unless you need it for debugging. Tag status reports are split across several requests instead of skipped (see [Tag monitoring](#tag-monitoring-optional)).
+Events are sent as a `GET` pixel with the JSON payload in the query string. Large payloads — especially with **Capture full dataLayer** enabled, or large e-commerce `items` arrays — can still get long. The collect endpoint accepts URLs up to about 16,000 characters; the tag caps them at 8,000 to leave room for proxies. When the collect URL exceeds 8,000 characters, the tag skips that `sendPixel` and always logs to the console (`[Adwize] Payload too large…`), even when debug logging is off. Prefer e-commerce-only or a custom event list when possible, and leave full dataLayer capture off unless you need it for debugging. Tag status reports are split across several requests instead of skipped (see [Tag monitoring](#tag-monitoring-optional)).
 
 ## How it works
 
@@ -138,7 +138,7 @@ Set this tag to fire **once per event**, and make its trigger cover every event 
 
 ## Tests
 
-The web template has 21 unit tests. The server template has 20. After importing, open the template editor > **Tests** tab > click **Run Tests**.
+The web template has 22 unit tests. The server template has 20. After importing, open the template editor > **Tests** tab > click **Run Tests**.
 
 ## Support
 

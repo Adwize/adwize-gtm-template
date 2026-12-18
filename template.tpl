@@ -90,7 +90,7 @@ ___TEMPLATE_PARAMETERS___
         "checkboxText": "Capture full dataLayer snapshot",
         "simpleValueType": true,
         "defaultValue": false,
-        "help": "Include complete dataLayer in each event. Useful for debugging but increases payload size. Large snapshots can exceed GET URL limits (~1800 chars); those events are skipped and always logged to the console, even when debug logging is off. Prefer e-commerce-only or custom lists when possible."
+        "help": "Include complete dataLayer in each event. Useful for debugging but increases payload size. Large snapshots can exceed the 8,000-character collect URL limit; those events are skipped and always logged to the console, even when debug logging is off. Prefer e-commerce-only or custom lists when possible."
       },
       {
         "type": "CHECKBOX",
@@ -165,8 +165,9 @@ const TAG_STATUSES = ['success', 'failure', 'exception', 'timeout'];
 const BASE_TAG_KEYS = ['id', 'name', 'status', 'execution_time'];
 const CONSENT_TYPES = ['ad_storage', 'analytics_storage', 'ad_user_data', 'ad_personalization'];
 
-// GET collect URLs fail silently past ~2k–8k chars. Skip send and always log.
-const MAX_PIXEL_URL_LENGTH = 1800;
+// The collect endpoint accepts GET URLs up to ~16k chars; 8k leaves room for
+// proxies on the way. Anything longer is skipped and always logged.
+const MAX_PIXEL_URL_LENGTH = 8000;
 
 const ecommerceEvents = [
   'purchase', 'transaction', 'add_to_cart', 'remove_from_cart',
@@ -1215,7 +1216,7 @@ scenarios:
 
     runCode({apiKey: 'ts_live_test123', triggerMode: 'custom', customEvents: 'add_to_cart', debugMode: false, captureDataLayer: false, captureEcommerceItems: true, monitorTags: true});
     var tags = [];
-    for (var i = 0; i < 40; i++) {
+    for (var i = 0; i < 120; i++) {
       tags.push({id: 'T' + i, name: 'Tag number ' + i + ' with a long name', status: 'success', executionTime: 10, monitor: 'true', platform: 'ga4'});
     }
     tags.push({id: 'FAIL', name: 'Broken tag', status: 'failure', executionTime: 10, monitor: 'true'});
@@ -1224,18 +1225,18 @@ scenarios:
     assertThat(urls.length > 1).isTrue();
     var reported = 0;
     for (var j = 0; j < urls.length; j++) {
-      assertThat(urls[j].length <= 1800).isTrue();
+      assertThat(urls[j].length <= 8000).isTrue();
       var data = JSON.parse(decode(urls[j].split('&d=')[1])).events[0].data;
       assertThat(data.part).isEqualTo({index: j + 1, count: urls.length});
       if (j === 0) {
-        assertThat(data.summary.total).isEqualTo(41);
+        assertThat(data.summary.total).isEqualTo(121);
         assertThat(data.tags[0].id).isEqualTo('FAIL');
       } else {
         assertThat(data.summary).isUndefined();
       }
       reported += data.tags.length;
     }
-    assertThat(reported).isEqualTo(41);
+    assertThat(reported).isEqualTo(121);
 - name: "Oversized single tag is sent with id, status and time only"
   code: |-
     var callback;
@@ -1259,7 +1260,7 @@ scenarios:
 
     runCode({apiKey: 'ts_live_test123', triggerMode: 'custom', customEvents: 'add_to_cart', debugMode: false, captureDataLayer: false, captureEcommerceItems: true, monitorTags: true});
     var longValue = '';
-    for (var i = 0; i < 200; i++) longValue += 'xxxxxxxxxx';
+    for (var i = 0; i < 900; i++) longValue += 'xxxxxxxxxx';
     callback('GTM-TEST1', {tags: [
       {id: '7', name: 'Big', status: 'failure', executionTime: 10, monitor: 'true', notes: longValue}
     ]});
@@ -1280,7 +1281,7 @@ scenarios:
     });
     mock('getTimestampMillis', function() { return 1700000000000; });
     var longUrl = 'https://example.com/checkout?q=';
-    for (var i = 0; i < 160; i++) longUrl += 'xxxxxxxxxx';
+    for (var i = 0; i < 820; i++) longUrl += 'xxxxxxxxxx';
     mock('getUrl', function() { return longUrl; });
     mock('addEventCallback', function(cb) { callback = cb; });
     mock('sendPixel', function(url, onSuccess, onFailure) {
@@ -1316,16 +1317,45 @@ scenarios:
 
     runCode({apiKey: 'ts_live_test123', triggerMode: 'custom', customEvents: 'add_to_cart', debugMode: false, captureDataLayer: false, captureEcommerceItems: true, monitorTags: true});
     var longName = '';
-    for (var i = 0; i < 200; i++) longName += 'xxxxxxxxxx';
+    for (var i = 0; i < 900; i++) longName += 'xxxxxxxxxx';
     callback('GTM-TEST1', {tags: [{id: '9', name: longName, status: 'exception', executionTime: 10}]});
 
     var reported = [];
     for (var j = 0; j < urls.length; j++) {
-      assertThat(urls[j].length <= 1800).isTrue();
+      assertThat(urls[j].length <= 8000).isTrue();
       var data = JSON.parse(decode(urls[j].split('&d=')[1])).events[0].data;
       for (var k = 0; k < data.unmonitored_issues.length; k++) reported.push(data.unmonitored_issues[k]);
     }
     assertThat(reported).isEqualTo([{id: '9', status: 'exception'}]);
+- name: "Purchase payload between 1,800 and 8,000 characters is sent"
+  code: |-
+    var urls = [];
+    var items = [];
+    for (var i = 0; i < 3; i++) {
+      items.push({item_id: 'SKU-' + i, item_name: 'Custom die cut stickers ' + i, price: 31.8, quantity: 1,
+        item_image_url: 'https://res.cloudinary.com/example/image/upload/c_fit,w_600/v1/products/preview-' + i + '.png',
+        item_cart_preview_url: 'https://www.example.com/cart/preview/0123456789abcdef0123456789abcdef-' + i + '.png'});
+    }
+    mock('copyFromDataLayer', function(key) {
+      if (key === 'event') return 'purchase';
+      if (key === 'ecommerce') return {transaction_id: 'T-001', value: 95.4, currency: 'USD', items: items};
+      return undefined;
+    });
+    mock('getContainerVersion', function() {
+      return {containerId: 'GTM-TEST1', version: '1', environmentName: 'live'};
+    });
+    mock('getTimestampMillis', function() { return 1700000000000; });
+    mock('getUrl', function() { return 'https://www.example.com/checkout/confirmation/2612181920434929325'; });
+    mock('sendPixel', function(url, onSuccess, onFailure) {
+      urls.push(url);
+      onSuccess();
+    });
+
+    runCode({apiKey: 'ts_live_test123', triggerMode: 'all', debugMode: false, captureDataLayer: false, captureEcommerceItems: true});
+
+    assertThat(urls.length).isEqualTo(1);
+    assertThat(urls[0].length > 1800).isTrue();
+    assertThat(urls[0].length <= 8000).isTrue();
 
 ___NOTES___
 
@@ -1352,7 +1382,7 @@ Setup:
 6. Publish your container
 
 Tests:
-The template includes 21 unit tests covering all trigger modes,
+The template includes 22 unit tests covering all trigger modes,
 tag monitoring, payload splitting, consent, edge cases, and URL
 construction. After importing, go to the template editor > Tests
 tab and click "Run Tests" to validate.
